@@ -148,4 +148,32 @@ export function saveApiKey(key: string): void {
   }
 }
 
+export function buildExport(state: AppState): string {
+  // API key is intentionally NOT included
+  return JSON.stringify(
+    {
+      app: 'ai-workspace',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      model: state.model,
+      projects: state.projects,
+    },
+    null,
+    2
+  );
+}
+
+export function parseImport(text: string): Project[] | null {
+  try {
+    const data = JSON.parse(text);
+    if (!data || typeof data !== 'object' || !Array.isArray(data.projects)) return null;
+    const projects = data.projects
+      .map(sanitizeProject)
+      .filter((p: Project | null): p is Project => p !== null);
+    return projects.length > 0 ? projects : null;
+  } catch {
+    return null;
+  }
+}
+
 export { newProject };
