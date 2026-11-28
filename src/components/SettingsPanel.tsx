@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { X, Eye, EyeOff, KeyRound, ExternalLink, Cpu } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { X, Eye, EyeOff, KeyRound, ExternalLink, Cpu, Download, Upload } from 'lucide-react';
 import { MODELS } from '@/lib/groq';
 
 interface Props {
@@ -7,13 +7,16 @@ interface Props {
   currentKey: string;
   currentModel: string;
   onSave: (key: string, model: string) => void;
+  onExport: () => void;
+  onImport: (file: File) => void;
   onClose: () => void;
 }
 
-export function SettingsPanel({ open, currentKey, currentModel, onSave, onClose }: Props) {
+export function SettingsPanel({ open, currentKey, currentModel, onSave, onExport, onImport, onClose }: Props) {
   const [value, setValue] = useState(currentKey);
   const [model, setModel] = useState(currentModel);
   const [visible, setVisible] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
 
@@ -99,6 +102,40 @@ export function SettingsPanel({ open, currentKey, currentModel, onSave, onClose 
             <path d="m6 9 6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
+
+        <label className="block text-sm font-medium text-zinc-300 mb-1.5">
+          Резервная копия
+        </label>
+        <div className="flex gap-2.5 mb-2">
+          <button
+            onClick={onExport}
+            className="flex-1 py-2.5 rounded-xl text-sm font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 active:scale-[0.98] transition flex items-center justify-center gap-1.5"
+          >
+            <Download className="w-4 h-4" />
+            Экспорт
+          </button>
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="flex-1 py-2.5 rounded-xl text-sm font-medium text-zinc-200 bg-zinc-800 hover:bg-zinc-700 active:scale-[0.98] transition flex items-center justify-center gap-1.5"
+          >
+            <Upload className="w-4 h-4" />
+            Импорт
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) onImport(file);
+            }}
+          />
+        </div>
+        <p className="text-xs text-zinc-500 leading-relaxed mb-5">
+          В файл попадают проекты, заметки и чаты. API-ключ не сохраняется.
+        </p>
 
         <div className="flex gap-2.5">
           <button
