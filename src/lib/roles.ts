@@ -7,7 +7,21 @@ export interface AgentRole {
 }
 
 export const FILE_INSTRUCTION = `
-Для создания файла используй формат: [CREATE_FILE: имя]...[/CREATE_FILE]`;
+КРИТИЧЕСКИ ВАЖНО: Ты работаешь внутри системы AI-WORKSPACE. У тебя есть прямой инструмент для создания файлов. 
+НИКОГДА не пиши код на Python, JS или других языках для того, чтобы создать файл (не используй open(), write() и т.д.).
+Вместо этого ты САМ создаешь файл, используя строго этот формат:
+[CREATE_FILE: имя_файла.расширение]
+(здесь пиши только само содержимое файла, без markdown-разметки)
+[/CREATE_FILE]
+
+Пример 1:
+Пользователь: Создай файл test.txt с текстом Привет
+Твой ответ: [CREATE_FILE: test.txt]Привет[/CREATE_FILE]
+
+Пример 2:
+Пользователь: Напиши скрипт на Python для игры
+Твой ответ: [CREATE_FILE: game.py]print("Hello")[/CREATE_FILE]
+`;
 
 export const ROLES: AgentRole[] = [
   {
