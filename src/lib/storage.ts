@@ -1,4 +1,4 @@
-import type { AppState, Message, Project, RoleId } from '@/types';
+import type { AppState, Message, Project, ProjectFile, RoleId } from '@/types';
 import { DEFAULT_MODEL, MODELS } from '@/lib/groq';
 import { ROLES, DEFAULT_ROLE } from '@/lib/roles';
 
@@ -13,8 +13,18 @@ function emptyChats(): Record<RoleId, Message[]> {
   return { coder: [], researcher: [], roblox: [] };
 }
 
+function emptyFiles(): ProjectFile[] {
+  return [];
+}
+
 function newProject(name: string): Project {
-  return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name, notes: '', chats: emptyChats() };
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    name,
+    notes: '',
+    chats: emptyChats(),
+    files: emptyFiles(),
+  };
 }
 
 function sanitizeChats(raw: unknown): Record<RoleId, Message[]> {
@@ -34,6 +44,23 @@ function sanitizeChats(raw: unknown): Record<RoleId, Message[]> {
   return chats;
 }
 
+function sanitizeFiles(raw: unknown): ProjectFile[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (f): f is ProjectFile =>
+        !!f &&
+        typeof f.id === 'string' &&
+        typeof f.name === 'string' &&
+        typeof f.content === 'string'
+    )
+    .map((f) => ({
+      ...f,
+      createdAt: typeof f.createdAt === 'number' ? f.createdAt : Date.now(),
+      updatedAt: typeof f.updatedAt === 'number' ? f.updatedAt : Date.now(),
+    }));
+}
+
 function sanitizeProject(raw: unknown): Project | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
@@ -43,11 +70,11 @@ function sanitizeProject(raw: unknown): Project | null {
     name: p.name,
     notes: typeof p.notes === 'string' ? p.notes : '',
     chats: sanitizeChats(p.chats),
+    files: sanitizeFiles(p.files),
   };
 }
 
 function migrateLegacyState(): AppState {
-  // old build stored one flat chat history under a separate key
   let legacyMessages: Message[] = [];
   try {
     const raw = localStorage.getItem(LEGACY_MESSAGES_KEY);
