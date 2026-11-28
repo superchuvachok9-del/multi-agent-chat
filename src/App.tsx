@@ -8,7 +8,7 @@ import { RoleTabs } from '@/components/RoleTabs';
 import { NotesModal } from '@/components/NotesModal';
 import { FilesPanel } from '@/components/FilesPanel';
 import { loadState, saveState, getApiKey, saveApiKey, newProject, buildExport, parseImport } from '@/lib/storage';
-import { getRole } from '@/lib/roles';
+import { getRole, needsFileInstruction, FILE_INSTRUCTION } from '@/lib/roles';
 import { streamGroqChat, GroqError } from '@/lib/groq';
 import type { AppState, Message, RoleId, ProjectFile } from '@/types';
 
@@ -194,9 +194,14 @@ export default function App() {
       const filesContext = activeProject.files.length
         ? `\n\nФайлы проекта (${activeProject.files.length}): ${activeProject.files.map((f) => f.name).join(', ')}`
         : '';
+
+      // Проверяем, нужно ли добавлять инструкцию про файлы
+      const needsFile = needsFileInstruction(text);
+      const fileInstruction = needsFile ? `\n\n${FILE_INSTRUCTION}` : '';
+
       const systemPrompt = notes
-        ? `${role.prompt}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}${filesContext}`
-        : `${role.prompt}${filesContext}`;
+        ? `${role.prompt}${fileInstruction}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}${filesContext}`
+        : `${role.prompt}${fileInstruction}${filesContext}`;
 
       try {
         await streamGroqChat(
