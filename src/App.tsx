@@ -6,7 +6,7 @@ import { SettingsPanel } from '@/components/SettingsPanel';
 import { Sidebar } from '@/components/Sidebar';
 import { RoleTabs } from '@/components/RoleTabs';
 import { NotesModal } from '@/components/NotesModal';
-import { loadState, saveState, getApiKey, saveApiKey, newProject } from '@/lib/storage';
+import { loadState, saveState, getApiKey, saveApiKey, newProject, buildExport, parseImport } from '@/lib/storage';
 import { getRole } from '@/lib/roles';
 import { streamGroqChat, GroqError } from '@/lib/groq';
 import type { AppState, Message, RoleId } from '@/types';
@@ -84,6 +84,41 @@ export default function App() {
     setApiKey(key);
     saveApiKey(key);
     setState((s) => ({ ...s, model: nextModel }));
+    setSettingsOpen(false);
+  };
+
+  const handleExport = () => {
+    const blob = new Blob([buildExport(state)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const date = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `ai-workspace-backup-${date}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleImport = async (file: File) => {
+    let text = '';
+    try {
+      text = await file.text();
+    } catch {
+      window.alert('Не удалось прочитать файл.');
+      return;
+    }
+    const imported = parseImport(text);
+    if (!imported) {
+      window.alert('Неверный файл. Нужен JSON-файл, который был получен через «Экспорт».');
+      return;
+    }
+    const ok = window.confirm(
+      `Заменить все текущие проекты (${projects.length}) на проекты из файла (${imported.length})? Это действие нельзя отменить.`
+    );
+    if (!ok) return;
+    if (isStreaming) abortRef.current?.abort();
+    setState((s) => ({ ...s, projects: imported, activeProjectId: imported[0].id }));
     setSettingsOpen(false);
   };
 
@@ -223,6 +258,8 @@ export default function App() {
         currentKey={apiKey}
         currentModel={model}
         onSave={handleSaveSettings}
+        onExport={handleExport}
+        onImport={handleImport}
         onClose={() => setSettingsOpen(false)}
       />
     </div>
