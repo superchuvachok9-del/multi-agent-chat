@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Settings, Bot, Menu } from 'lucide-react';
+import { MessageList } from '@/components/MessageList';
+import { ChatInput } from '@/components/ChatInput';
+import { SettingsPanel } from '@/components/SettingsPanel';
+import { Sidebar } from '@/components/Sidebar';
+import { RoleTabs } from '@/components/RoleTabs';
+import { NotesModal } from '@/components/NotesModal';
+import { loadState, saveState, getApiKey, saveApiKey, newProject } from '@/lib/storage';
+import { getRole } from '@/lib/roles';
+import { streamGroqChat, GroqError } from '@/lib/groq';
+import type { AppState, Message, RoleId } from '@/types';
+
+function newId(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export default function App() {
+  const [state, setState] = useState<AppState>(() => loadState());
+  const { projects, activeProjectId, activeRole, model } = state;
+  const [apiKey, setApiKey] = useState<string>(() => getApiKey());
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    saveState(state);
+  }, [state]);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
+    [projects, activeProjectId]
+  );
+  const role = getRole(activeRole);
+  const messages = activeProject.chats[activeRole] ?? [];
+
+  const patchProject = useCallback((projectId: string, patch: (p: AppState['projects'][number]) => AppState['projects'][number]) => {
+    setState((s) => ({
+      ...s,
+      projects: s.projects.map((p) => (p.id === projectId ? patch(p) : p)),
+    }));
+  }, []);
+
+  const setMessages = useCallback(
+    (updater: (prev: Message[]) => Message[]) => {
+      patchProject(activeProject.id, (p) => ({
+        ...p,
+        chats: { ...p.chats, [activeRole]: updater(p.chats[activeRole] ?? []) },
+      }));
+    },
+    [patchProject, activeProject.id, activeRole]
+  );
+
+  const handleSelectProject = (id: string) => setState((s) => ({ ...s, activeProjectId: id }));
+  const handleSelectRole = (r: RoleId) => setState((s) => ({ ...s, activeRole: r }));
+
+  const handleCreateProject = () => {
+    const p = newProject(`Проект ${projects.length + 1}`);
+    setState((s) => ({ ...s, projects: [...s.projects, p], activeProjectId: p.id }));
+  };
+
+  const handleRenameProject = (id: string, name: string) => patchProject(id, (p) => ({ ...p, name }));
+
+  const handleDeleteProject = (id: string) => {
+    setState((s) => {
+      const rest = s.projects.filter((p) => p.id !== id);
+      const projectsRest = rest.length > 0 ? rest : [newProject('Первый проект')];
+      return {
+        ...s,
+        projects: projectsRest,
+        activeProjectId: s.activeProjectId === id ? projectsRest[0].id : s.activeProjectId,
+      };
+    });
+  };
+
+  const handleSaveNotes = (notes: string) => {
+    patchProject(activeProject.id, (p) => ({ ...p, notes }));
+    setNotesOpen(false);
+  };
+
+  const handleSaveSettings = (key: string, nextModel: string) => {
+    setApiKey(key);
+    saveApiKey(key);
+    setState((s) => ({ ...s, model: nextModel }));
+    setSettingsOpen(false);
+  };
+
+  const handleClearChat = () => {
+    if (isStreaming) abortRef.current?.abort();
+    setMessages(() => []);
+  };
+
+  const handleSend = useCallback(
+    async (text: string) => {
+      if (isStreaming) return;
+      const userMsg: Message = { id: newId(), role: 'user', content: text, createdAt: Date.now() };
+      const history = [...messages, userMsg];
+      const assistantId = newId();
+      setMessages((prev) => [...prev, userMsg, { id: assistantId, role: 'assistant', content: '', createdAt: Date.now() }]);
+      setIsStreaming(true);
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      const update = (patch: (m: Message) => Message) => {
+        setMessages((prev) => prev.map((m) => (m.id === assistantId ? patch(m) : m)));
+      };
+
+      const notes = activeProject.notes.trim();
+      const systemPrompt = notes ? `${role.prompt}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}` : role.prompt;
+
+      try {
+        await streamGroqChat(
+          apiKey,
+          model,
+          systemPrompt,
+          history,
+          (delta) => {
+            update((m) => ({ ...m, content: m.content + delta }));
+          },
+          controller.signal
+        );
+        update((m) =>
+          m.content
+            ? m
+            : { ...m, content: 'Получен пустой ответ. Попробуйте переформулировать вопрос.', error: true }
+        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          update((m) => (m.content ? m : { ...m, content: 'Генерация остановлена.' }));
+        } else {
+          const text =
+            err instanceof GroqError
+              ? err.message
+              : 'Не удалось связаться с сервером. Проверьте подключение к интернету.';
+          update((m) => ({ ...m, content: text, error: true }));
+        }
+      } finally {
+        setIsStreaming(false);
+        abortRef.current = null;
+      }
+    },
+    [apiKey, model, activeProject, role, isStreaming, messages, setMessages]
+  );
+
+  const handleStop = () => abortRef.current?.abort();
+
+  return (
+    <div className="h-dvh flex flex-col bg-zinc-950 text-zinc-100">
+      <div className="flex-1 flex min-h-0 justify-center">
+        <div className="w-full max-w-3xl flex flex-col min-h-0">
+          <header className="shrink-0 border-b border-zinc-800 bg-zinc-900/95 backdrop-blur px-3 py-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                onClick={() => setMenuOpen(true)}
+                aria-label="Открыть меню проектов"
+                className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 transition"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+                <Bot className="w-5 h-5 text-emerald-400" strokeWidth={1.8} />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-sm font-semibold leading-tight truncate">{activeProject.name}</h1>
+                <p className="text-[11px] leading-tight text-zinc-500">
+                  {apiKey ? `${role.label} · ключ подключён` : 'Ключ не задан'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              aria-label="Настройки"
+              className="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 active:scale-95 transition"
+            >
+              <Settings className="w-5 h-5" />
+            </button>
+          </header>
+
+          <RoleTabs active={activeRole} onChange={handleSelectRole} onOpenNotes={() => setNotesOpen(true)} />
+
+          <MessageList
+            messages={messages}
+            hasKey={Boolean(apiKey)}
+            roleLabel={role.label}
+            roleHint={role.prompt}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onClearChat={handleClearChat}
+          />
+
+          <ChatInput
+            disabled={!apiKey}
+            isStreaming={isStreaming}
+            onSend={handleSend}
+            onStop={handleStop}
+          />
+        </div>
+      </div>
+
+      <Sidebar
+        open={menuOpen}
+        projects={projects}
+        activeProjectId={activeProject.id}
+        onSelect={handleSelectProject}
+        onCreate={handleCreateProject}
+        onRename={handleRenameProject}
+        onDelete={handleDeleteProject}
+        onClose={() => setMenuOpen(false)}
+      />
+
+      <NotesModal
+        open={notesOpen}
+        projectName={activeProject.name}
+        notes={activeProject.notes}
+        onSave={handleSaveNotes}
+        onClose={() => setNotesOpen(false)}
+      />
+
+      <SettingsPanel
+        open={settingsOpen}
+        currentKey={apiKey}
+        currentModel={model}
+        onSave={handleSaveSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
+    </div>
+  );
+}
