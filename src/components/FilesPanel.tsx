@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { X, FolderOpen, Trash2, Pencil, Check, FileCode } from 'lucide-react';
+import { X, FolderOpen, Trash2, Pencil, Check, FileCode, Play } from 'lucide-react';
 import type { ProjectFile } from '@/types';
 
 interface Props {
@@ -13,6 +13,7 @@ interface Props {
 export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [previewFile, setPreviewFile] = useState<ProjectFile | null>(null);
 
   if (!open) return null;
 
@@ -34,6 +35,30 @@ export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) 
     }
   };
 
+  // Если открыт предпросмотр (игра)
+  if (previewFile) {
+    return (
+      <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
+        <div className="shrink-0 flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-zinc-800">
+          <span className="text-sm font-medium text-zinc-100 truncate">{previewFile.name}</span>
+          <button
+            onClick={() => setPreviewFile(null)}
+            className="px-3 py-1.5 rounded-lg text-sm font-medium bg-zinc-800 text-zinc-300 hover:bg-zinc-700 active:scale-95 transition"
+          >
+            Закрыть
+          </button>
+        </div>
+        <iframe
+          srcDoc={previewFile.content}
+          className="flex-1 w-full bg-white border-none"
+          sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
+          title="Предпросмотр"
+        />
+      </div>
+    );
+  }
+
+  // Основное окно со списком файлов
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
@@ -93,6 +118,17 @@ export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) 
                         <span className="text-sm font-medium text-zinc-100 truncate">{file.name}</span>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
+                        {/* Кнопка Запустить (только для HTML) */}
+                        {file.name.endsWith('.html') && (
+                          <button
+                            onClick={() => setPreviewFile(file)}
+                            aria-label="Запустить"
+                            className="w-8 h-8 flex items-center justify-center text-emerald-400 hover:text-emerald-300 active:scale-95 transition"
+                            title="Запустить"
+                          >
+                            <Play className="w-4 h-4 fill-current" />
+                          </button>
+                        )}
                         <button
                           onClick={() => startEdit(file)}
                           aria-label="Редактировать"
