@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Settings, Trash2 } from 'lucide-react';
+import { Settings, Trash2, FileCode, ChevronRight } from 'lucide-react';
 import type { Message } from '@/types';
 
 interface Props {
@@ -38,21 +38,51 @@ export function MessageList({ messages, hasKey, roleLabel, roleHint, onOpenSetti
         </div>
       ) : (
         <div className="space-y-2.5">
-          {messages.map((m) => (
-            <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div
-                className={
-                  m.error
-                    ? 'max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed bg-red-500/10 border border-red-500/25 text-red-200'
-                    : m.role === 'user'
-                      ? 'max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed bg-emerald-600 text-white'
-                      : 'max-w-[85%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-relaxed bg-zinc-800 border border-zinc-700/60 text-zinc-100 whitespace-pre-wrap break-words'
-                }
-              >
-                {m.content}
+          {messages.map((m) => {
+            // Разбиваем текст на части, чтобы найти упоминание файла
+            const parts = m.content.split(/(📄 Создан файл: [^\n]+)/g);
+
+            return (
+              <div key={m.id} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                <div
+                  className={
+                    m.error
+                      ? 'max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed bg-red-500/10 border border-red-500/25 text-red-200'
+                      : m.role === 'user'
+                        ? 'max-w-[85%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm leading-relaxed bg-emerald-600 text-white'
+                        : 'max-w-[85%] rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-relaxed bg-zinc-800 border border-zinc-700/60 text-zinc-100 whitespace-pre-wrap break-words'
+                  }
+                >
+                  {parts.map((part, index) => {
+                    // Если это строка про создание файла, рисуем красивую карточку
+                    if (part.startsWith('📄 Создан файл: ')) {
+                      const fileName = part.replace('📄 Создан файл: ', '');
+                      return (
+                        <div key={index} className="mt-2 mb-1 flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-900/50 border border-zinc-700/50">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
+                              <FileCode className="w-4 h-4 text-emerald-400" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-zinc-200 truncate">{fileName}</p>
+                              <p className="text-[10px] text-zinc-500">Готов к запуску</p>
+                            </div>
+                          </div>
+                          {/* Показываем кнопку открытия (в будущем она будет открывать превью) */}
+                          <button className="text-xs font-medium text-emerald-400 flex items-center gap-0.5 hover:text-emerald-300">
+                            Открыть
+                            <ChevronRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      );
+                    }
+                    // Обычный текст
+                    return <span key={index}>{part}</span>;
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <div ref={bottomRef} />
         </div>
       )}
