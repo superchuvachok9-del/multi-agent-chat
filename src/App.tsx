@@ -6,10 +6,11 @@ import { SettingsPanel } from '@/components/SettingsPanel';
 import { Sidebar } from '@/components/Sidebar';
 import { RoleTabs } from '@/components/RoleTabs';
 import { NotesModal } from '@/components/NotesModal';
+import { FilesPanel } from '@/components/FilesPanel';
 import { loadState, saveState, getApiKey, saveApiKey, newProject, buildExport, parseImport } from '@/lib/storage';
 import { getRole } from '@/lib/roles';
 import { streamGroqChat, GroqError } from '@/lib/groq';
-import type { AppState, Message, RoleId } from '@/types';
+import type { AppState, Message, RoleId, ProjectFile } from '@/types';
 
 function newId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -23,6 +24,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -51,6 +53,31 @@ export default function App() {
       }));
     },
     [patchProject, activeProject.id, activeRole]
+  );
+
+  // НОВОЕ: обработка спецкоманд CREATE_FILE в ответе агента
+  const processAgentResponse = useCallback(
+    (rawText: string): { cleanText: string; newFiles: ProjectFile[] } => {
+      const newFiles: ProjectFile[] = [];
+      const regex = /\[CREATE_FILE:\s*([^\]]+)\]([\s\S]*?)\[\/CREATE_FILE\]/g;
+      let match;
+      while ((match = regex.exec(rawText)) !== null) {
+        const fileName = match[1].trim();
+        const content = match[2].trim();
+        if (fileName) {
+          newFiles.push({
+            id: newId(),
+            name: fileName,
+            content,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+        }
+      }
+      const cleanText = rawText.replace(regex, (_, fileName) => `📄 Создан файл: ${fileName.trim()}`).trim();
+      return { cleanText, newFiles };
+    },
+    []
   );
 
   const handleSelectProject = (id: string) => setState((s) => ({ ...s, activeProjectId: id }));
@@ -127,6 +154,24 @@ export default function App() {
     setMessages(() => []);
   };
 
+  // НОВОЕ: удаление файла
+  const handleDeleteFile = (fileId: string) => {
+    patchProject(activeProject.id, (p) => ({
+      ...p,
+      files: p.files.filter((f) => f.id !== fileId),
+    }));
+  };
+
+  // НОВОЕ: обновление содержимого файла (ручное редактирование)
+  const handleUpdateFile = (fileId: string, content: string) => {
+    patchProject(activeProject.id, (p) => ({
+      ...p,
+      files: p.files.map((f) =>
+        f.id === fileId ? { ...f, content, updatedAt: Date.now() } : f
+      ),
+    }));
+  };
+
   const handleSend = useCallback(
     async (text: string) => {
       if (isStreaming) return;
@@ -139,12 +184,19 @@ export default function App() {
       const controller = new AbortController();
       abortRef.current = controller;
 
+      let rawBuffer = '';
+
       const update = (patch: (m: Message) => Message) => {
         setMessages((prev) => prev.map((m) => (m.id === assistantId ? patch(m) : m)));
       };
 
       const notes = activeProject.notes.trim();
-      const systemPrompt = notes ? `${role.prompt}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}` : role.prompt;
+      const filesContext = activeProject.files.length
+        ? `\n\nФайлы проекта (${activeProject.files.length}): ${activeProject.files.map((f) => f.name).join(', ')}`
+        : '';
+      const systemPrompt = notes
+        ? `${role.prompt}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}${filesContext}`
+        : `${role.prompt}${filesContext}`;
 
       try {
         await streamGroqChat(
@@ -153,13 +205,26 @@ export default function App() {
           systemPrompt,
           history,
           (delta) => {
-            update((m) => ({ ...m, content: m.content + delta }));
+            rawBuffer += delta;
+            // Показываем сырой текст в чате во время стриминга
+            update((m) => ({ ...m, content: rawBuffer }));
           },
           controller.signal
         );
+
+        // После окончания — обрабатываем спецкоманды
+        const { cleanText, newFiles } = processAgentResponse(rawBuffer);
+
+        if (newFiles.length > 0) {
+          patchProject(activeProject.id, (p) => ({
+            ...p,
+            files: [...p.files, ...newFiles],
+          }));
+        }
+
         update((m) =>
-          m.content
-            ? m
+          cleanText
+            ? { ...m, content: cleanText }
             : { ...m, content: 'Получен пустой ответ. Попробуйте переформулировать вопрос.', error: true }
         );
       } catch (err) {
@@ -177,7 +242,7 @@ export default function App() {
         abortRef.current = null;
       }
     },
-    [apiKey, model, activeProject, role, isStreaming, messages, setMessages]
+    [apiKey, model, activeProject, role, isStreaming, messages, setMessages, patchProject, processAgentResponse]
   );
 
   const handleStop = () => abortRef.current?.abort();
@@ -214,7 +279,12 @@ export default function App() {
             </button>
           </header>
 
-          <RoleTabs active={activeRole} onChange={handleSelectRole} onOpenNotes={() => setNotesOpen(true)} />
+          <RoleTabs
+            active={activeRole}
+            onChange={handleSelectRole}
+            onOpenNotes={() => setNotesOpen(true)}
+            onOpenFiles={() => setFilesOpen(true)}
+          />
 
           <MessageList
             messages={messages}
@@ -251,6 +321,14 @@ export default function App() {
         notes={activeProject.notes}
         onSave={handleSaveNotes}
         onClose={() => setNotesOpen(false)}
+      />
+
+      <FilesPanel
+        open={filesOpen}
+        files={activeProject.files}
+        onDelete={handleDeleteFile}
+        onUpdate={handleUpdateFile}
+        onClose={() => setFilesOpen(false)}
       />
 
       <SettingsPanel
