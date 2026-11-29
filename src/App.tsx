@@ -8,7 +8,7 @@ import { RoleTabs } from '@/components/RoleTabs';
 import { NotesModal } from '@/components/NotesModal';
 import { FilesPanel } from '@/components/FilesPanel';
 import { loadState, saveState, getApiKey, saveApiKey, newProject, buildExport, parseImport } from '@/lib/storage';
-import { getRole, needsFileInstruction, FILE_INSTRUCTION } from '@/lib/roles';
+import { getRole, FILE_INSTRUCTION } from '@/lib/roles';
 import { streamGroqChat, GroqError } from '@/lib/groq';
 import type { AppState, Message, RoleId, ProjectFile } from '@/types';
 
@@ -25,6 +25,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -55,7 +56,6 @@ export default function App() {
     [patchProject, activeProject.id, activeRole]
   );
 
-  // НОВОЕ: обработка спецкоманд CREATE_FILE в ответе агента
   const processAgentResponse = useCallback(
     (rawText: string): { cleanText: string; newFiles: ProjectFile[] } => {
       const newFiles: ProjectFile[] = [];
@@ -80,17 +80,22 @@ export default function App() {
     []
   );
 
-  const handleSelectProject = (id: string) => setState((s) => ({ ...s, activeProjectId: id }));
+  const handleSelectProject = (id: string) => {
+    setPreviewFileId(null);
+    setState((s) => ({ ...s, activeProjectId: id }));
+  };
   const handleSelectRole = (r: RoleId) => setState((s) => ({ ...s, activeRole: r }));
 
   const handleCreateProject = () => {
     const p = newProject(`Проект ${projects.length + 1}`);
+    setPreviewFileId(null);
     setState((s) => ({ ...s, projects: [...s.projects, p], activeProjectId: p.id }));
   };
 
   const handleRenameProject = (id: string, name: string) => patchProject(id, (p) => ({ ...p, name }));
 
   const handleDeleteProject = (id: string) => {
+    setPreviewFileId(null);
     setState((s) => {
       const rest = s.projects.filter((p) => p.id !== id);
       const projectsRest = rest.length > 0 ? rest : [newProject('Первый проект')];
@@ -145,6 +150,7 @@ export default function App() {
     );
     if (!ok) return;
     if (isStreaming) abortRef.current?.abort();
+    setPreviewFileId(null);
     setState((s) => ({ ...s, projects: imported, activeProjectId: imported[0].id }));
     setSettingsOpen(false);
   };
@@ -154,15 +160,14 @@ export default function App() {
     setMessages(() => []);
   };
 
-  // НОВОЕ: удаление файла
   const handleDeleteFile = (fileId: string) => {
+    if (previewFileId === fileId) setPreviewFileId(null);
     patchProject(activeProject.id, (p) => ({
       ...p,
       files: p.files.filter((f) => f.id !== fileId),
     }));
   };
 
-  // НОВОЕ: обновление содержимого файла (ручное редактирование)
   const handleUpdateFile = (fileId: string, content: string) => {
     patchProject(activeProject.id, (p) => ({
       ...p,
@@ -170,6 +175,17 @@ export default function App() {
         f.id === fileId ? { ...f, content, updatedAt: Date.now() } : f
       ),
     }));
+  };
+
+  // Открыть файл из карточки в чате:
+  // .html запускается сразу, остальные показываются в списке файлов
+  const handleOpenFile = (fileName: string) => {
+    const file = [...activeProject.files].reverse().find((f) => f.name === fileName);
+    if (file && file.name.toLowerCase().endsWith('.html')) {
+      setPreviewFileId(file.id);
+    } else {
+      setFilesOpen(true);
+    }
   };
 
   const handleSend = useCallback(
@@ -195,13 +211,9 @@ export default function App() {
         ? `\n\nФайлы проекта (${activeProject.files.length}): ${activeProject.files.map((f) => f.name).join(', ')}`
         : '';
 
-      // Проверяем, нужно ли добавлять инструкцию про файлы
-      const needsFile = needsFileInstruction(text);
-      const fileInstruction = needsFile ? `\n\n${FILE_INSTRUCTION}` : '';
-
       const systemPrompt = notes
-        ? `${role.prompt}${fileInstruction}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}${filesContext}`
-        : `${role.prompt}${fileInstruction}${filesContext}`;
+        ? `${role.prompt}${FILE_INSTRUCTION}\n\nКонтекст проекта «${activeProject.name}»:\n${notes}${filesContext}`
+        : `${role.prompt}${FILE_INSTRUCTION}${filesContext}`;
 
       try {
         await streamGroqChat(
@@ -211,13 +223,11 @@ export default function App() {
           history,
           (delta) => {
             rawBuffer += delta;
-            // Показываем сырой текст в чате во время стриминга
             update((m) => ({ ...m, content: rawBuffer }));
           },
           controller.signal
         );
 
-        // После окончания — обрабатываем спецкоманды
         const { cleanText, newFiles } = processAgentResponse(rawBuffer);
 
         if (newFiles.length > 0) {
@@ -230,7 +240,7 @@ export default function App() {
         update((m) =>
           cleanText
             ? { ...m, content: cleanText }
-            : { ...m, content: 'Получен пустой ответ. Попробуйте переформулировать вопрос.', error: true }
+            : { ...m, content: 'Получен пустой ответ.', error: true }
         );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -298,6 +308,7 @@ export default function App() {
             roleHint={role.prompt}
             onOpenSettings={() => setSettingsOpen(true)}
             onClearChat={handleClearChat}
+            onOpenFile={handleOpenFile}
           />
 
           <ChatInput
@@ -331,6 +342,8 @@ export default function App() {
       <FilesPanel
         open={filesOpen}
         files={activeProject.files}
+        previewFileId={previewFileId}
+        onPreview={setPreviewFileId}
         onDelete={handleDeleteFile}
         onUpdate={handleUpdateFile}
         onClose={() => setFilesOpen(false)}
