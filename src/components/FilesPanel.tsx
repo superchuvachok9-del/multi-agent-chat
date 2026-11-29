@@ -5,15 +5,40 @@ import type { ProjectFile } from '@/types';
 interface Props {
   open: boolean;
   files: ProjectFile[];
+  previewFileId: string | null;
+  onPreview: (fileId: string | null) => void;
   onDelete: (fileId: string) => void;
   onUpdate: (fileId: string, content: string) => void;
   onClose: () => void;
 }
 
-export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) {
+export function FilesPanel({ open, files, previewFileId, onPreview, onDelete, onUpdate, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [previewFile, setPreviewFile] = useState<ProjectFile | null>(null);
+
+  const previewFile = previewFileId ? files.find((f) => f.id === previewFileId) ?? null : null;
+
+  if (previewFile) {
+    return (
+      <div className="fixed inset-0 z-[60] flex flex-col bg-zinc-950">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-zinc-900 border-b border-zinc-800">
+          <span className="text-sm font-medium text-zinc-100 truncate">{previewFile.name}</span>
+          <button
+            onClick={() => onPreview(null)}
+            className="shrink-0 px-4 py-1.5 rounded-full text-sm font-medium bg-zinc-800 text-zinc-200 hover:bg-zinc-700 active:scale-95 transition"
+          >
+            Закрыть
+          </button>
+        </div>
+        <iframe
+          srcDoc={previewFile.content}
+          className="flex-1 w-full bg-white border-none"
+          sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
+          title="Предпросмотр"
+        />
+      </div>
+    );
+  }
 
   if (!open) return null;
 
@@ -35,30 +60,6 @@ export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) 
     }
   };
 
-  // Если открыт предпросмотр (игра)
-  if (previewFile) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-zinc-950">
-        <div className="shrink-0 flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-zinc-800">
-          <span className="text-sm font-medium text-zinc-100 truncate">{previewFile.name}</span>
-          <button
-            onClick={() => setPreviewFile(null)}
-            className="px-3 py-1.5 rounded-lg text-sm font-medium bg-zinc-800 text-zinc-300 hover:bg-zinc-700 active:scale-95 transition"
-          >
-            Закрыть
-          </button>
-        </div>
-        <iframe
-          srcDoc={previewFile.content}
-          className="flex-1 w-full bg-white border-none"
-          sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
-          title="Предпросмотр"
-        />
-      </div>
-    );
-  }
-
-  // Основное окно со списком файлов
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
@@ -118,13 +119,11 @@ export function FilesPanel({ open, files, onDelete, onUpdate, onClose }: Props) 
                         <span className="text-sm font-medium text-zinc-100 truncate">{file.name}</span>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
-                        {/* Кнопка Запустить (только для HTML) */}
-                        {file.name.endsWith('.html') && (
+                        {file.name.toLowerCase().endsWith('.html') && (
                           <button
-                            onClick={() => setPreviewFile(file)}
+                            onClick={() => onPreview(file.id)}
                             aria-label="Запустить"
                             className="w-8 h-8 flex items-center justify-center text-emerald-400 hover:text-emerald-300 active:scale-95 transition"
-                            title="Запустить"
                           >
                             <Play className="w-4 h-4 fill-current" />
                           </button>
