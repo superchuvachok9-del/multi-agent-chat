@@ -13,17 +13,13 @@ function emptyChats(): Record<RoleId, Message[]> {
   return { coder: [], researcher: [], roblox: [] };
 }
 
-function emptyFiles(): ProjectFile[] {
-  return [];
-}
-
 function newProject(name: string): Project {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     notes: '',
     chats: emptyChats(),
-    files: emptyFiles(),
+    files: [],
   };
 }
 
@@ -75,6 +71,7 @@ function sanitizeProject(raw: unknown): Project | null {
 }
 
 function migrateLegacyState(): AppState {
+  // old build stored one flat chat history under a separate key
   let legacyMessages: Message[] = [];
   try {
     const raw = localStorage.getItem(LEGACY_MESSAGES_KEY);
